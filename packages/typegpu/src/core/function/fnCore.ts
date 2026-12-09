@@ -248,7 +248,7 @@ export function createFnCore(
         externalMap: mergeFunctionExternals(externals),
       });
 
-      ctx.addDeclaration(code, id);
+      ctx.gen.declareFunction({ id, functionType, code });
 
       return snip(id, actualReturnType, /* origin */ 'runtime');
     },

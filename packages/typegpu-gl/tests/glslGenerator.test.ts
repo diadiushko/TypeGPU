@@ -1068,14 +1068,10 @@ describe('GlslGenerator - entry point generation with JS functions', () => {
           vary_id = 1u;
           return;
         }
-      }
-
-      ",
+      }",
         "#version 300 es
       precision highp float;
       precision highp int;
-
-
 
       layout(location=0) out vec4 _fragColor;
 

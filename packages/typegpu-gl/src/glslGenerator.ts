@@ -19,6 +19,7 @@ import type {
   AutoStruct,
   ResolutionCtx,
   FunctionDefinitionOptions,
+  FunctionDeclarationOptions,
   ConstantDefinitionOptions,
   VariableDefinitionOptions,
   Origin,
@@ -393,12 +394,18 @@ export class CrossShaderStageState {
    * vertex side, so that the fragment side can declare matching inputs.
    */
   readonly varyingQualifiers: Map<string, string>;
+  /**
+   * The stage each namespace was first resolved with, so that the stages of one
+   * `dualGlOptions()` pair don't share a namespace.
+   */
+  readonly namespaceStages: WeakMap<ResolutionCtx['namespace'], 'neutral' | 'vertex' | 'fragment'>;
 
   constructor() {
     this.globalIdentifierMap = new Map();
     this.textureSamplerPairs = new Map();
     this.textureFlipIdentifiers = new Map();
     this.varyingQualifiers = new Map();
+    this.namespaceStages = new WeakMap();
   }
 }
 
@@ -616,6 +623,18 @@ export class GlslGenerator extends WgslGenerator {
   override initGenerator(ctx: ResolutionCtx): void {
     super.initGenerator(ctx);
     ctxToCrossShaderStageStateMap.set(ctx, this.#crossShaderStageState);
+
+    const { namespaceStages } = this.#crossShaderStageState;
+    const otherStage = namespaceStages.get(ctx.namespace);
+    // Generators can't be reused, so a namespace seen before was used by the other stage.
+    if (otherStage !== undefined) {
+      throw new Error(
+        `The ${this.#shaderStageToEmit} stage can't be resolved in the same namespace as the ${otherStage} stage. ` +
+          `Each stage is a separate GLSL shader, so it would leave out anything the ${otherStage} stage already emitted. ` +
+          'Resolve each stage of `dualGlOptions()` in its own namespace.',
+      );
+    }
+    namespaceStages.set(ctx.namespace, this.#shaderStageToEmit);
 
     // Reserving GLSL keywords
     for (const keyword of reservedKeywords) {
@@ -1389,6 +1408,19 @@ The generated shader will omit it, so its runtime side effects will not occur.`)
     lines.push(`${this.ctx.pre}  return;`);
 
     return `${this.ctx.pre}{\n${lines.join('\n')}\n${this.ctx.pre}}`;
+  }
+
+  override declareFunction(options: FunctionDeclarationOptions): void {
+    if (options.functionType === 'normal') {
+      super.declareFunction(options);
+      return;
+    }
+
+    // Entry functions that aren't part of the emitted stage generate no code, so there's
+    // nothing to declare. The one that is gets declared as `main`.
+    if (options.functionType === this.#shaderStageToEmit) {
+      this.ctx.addDeclaration(options.code, 'main');
+    }
   }
 
   override functionDefinition(options: FunctionDefinitionOptions): string {

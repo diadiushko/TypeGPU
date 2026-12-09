@@ -147,22 +147,54 @@ describe('GlslGenerator - resolveWithContext declarations', () => {
     const vertexResult = tgpu.resolveWithContext([vertex, fragment], options.vertex);
     const fragmentResult = tgpu.resolveWithContext([vertex, fragment], options.fragment);
 
-    expect(vertexResult.declarations).toContainEqual({
-      name: '_in_position',
-      code: 'layout(location=0) in vec2 _in_position;',
-    });
-    expect(vertexResult.declarations).toContainEqual({
-      name: 'vary_uv',
-      code: 'out vec2 vary_uv;',
-    });
-    expect(fragmentResult.declarations).toContainEqual({
-      name: 'vary_uv',
-      code: 'in vec2 vary_uv;',
-    });
-    expect(fragmentResult.declarations).toContainEqual({
-      name: '_fragColor',
-      code: 'layout(location=0) out vec4 _fragColor;',
-    });
+    expect(vertexResult.declarations).toMatchInlineSnapshot(`
+      [
+        {
+          "code": "out vec2 vary_uv;",
+          "name": "vary_uv",
+        },
+        {
+          "code": "layout(location=0) in vec2 _in_position;",
+          "name": "_in_position",
+        },
+        {
+          "code": "void main() {
+        vec2 position = _in_position;
+        {
+          gl_Position = vec4(position, 0.0, 1.0);
+          vary_uv = position;
+          return;
+        }
+      }",
+          "name": "main",
+        },
+      ]
+    `);
+    expect(fragmentResult.declarations).toMatchInlineSnapshot(`
+      [
+        {
+          "code": "layout(location=0) out vec4 _fragColor;",
+          "name": "_fragColor",
+        },
+        {
+          "code": "struct fragment_Input {
+        vec2 uv;
+      };",
+          "name": "fragment_Input",
+        },
+        {
+          "code": "in vec2 vary_uv;",
+          "name": "vary_uv",
+        },
+        {
+          "code": "void main() {
+        fragment_Input _arg_0 = fragment_Input(vary_uv);
+        _fragColor = vec4(_arg_0.uv, 0.0, 1.0);
+      }",
+          "name": "main",
+        },
+      ]
+    `);
   });
 
   it('names fragment outputs declared with a location', () => {
@@ -180,10 +212,35 @@ describe('GlslGenerator - resolveWithContext declarations', () => {
     tgpu.resolveWithContext([vertex, fragment], options.vertex);
     const { declarations } = tgpu.resolveWithContext([vertex, fragment], options.fragment);
 
-    expect(declarations).toContainEqual({
-      name: 'vary_color',
-      code: 'layout(location=0) out vec4 vary_color;',
+    expect(declarations).toMatchInlineSnapshot(`
+      [
+        {
+          "code": "layout(location=0) out vec4 vary_color;",
+          "name": "vary_color",
+        },
+        {
+          "code": "void main() {
+        {
+          vary_color = vec4(1);
+          return;
+        }
+      }",
+          "name": "main",
+        },
+      ]
+    `);
+  });
+
+  it('declares no entry functions when no stage is emitted', () => {
+    const vertex = tgpu.vertexFn({ out: { pos: d.builtin.position } })(() => {
+      'use gpu';
+      return { pos: d.vec4f() };
     });
+
+    const { code, declarations } = tgpu.resolveWithContext([vertex], glOptions());
+
+    expect(declarations).toStrictEqual([]);
+    expect(code).toBe('');
   });
 
   it('reports only newly emitted declarations when sharing a namespace', () => {
@@ -211,5 +268,28 @@ describe('GlslGenerator - resolveWithContext declarations', () => {
         },
       ]
     `);
+  });
+
+  it('throws when both stages of dualGlOptions() share a namespace', () => {
+    const vertex = tgpu.vertexFn({ out: { pos: d.builtin.position } })(() => {
+      'use gpu';
+      return { pos: d.vec4f() };
+    });
+
+    const fragment = tgpu.fragmentFn({ out: d.vec4f })(() => {
+      'use gpu';
+      return d.vec4f(1);
+    });
+
+    const options = dualGlOptions();
+    const names = tgpu['~unstable'].namespace();
+
+    tgpu.resolveWithContext([vertex, fragment], { ...options.vertex, names });
+
+    expect(() =>
+      tgpu.resolveWithContext([vertex, fragment], { ...options.fragment, names }),
+    ).toThrowErrorMatchingInlineSnapshot(
+      `[Error: The fragment stage can't be resolved in the same namespace as the vertex stage. Each stage is a separate GLSL shader, so it would leave out anything the vertex stage already emitted. Resolve each stage of \`dualGlOptions()\` in its own namespace.]`,
+    );
   });
 });
