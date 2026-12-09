@@ -394,20 +394,20 @@ export class CrossShaderStageState {
    * vertex side, so that the fragment side can declare matching inputs.
    */
   readonly varyingQualifiers: Map<string, string>;
-  /**
-   * The stage each namespace was first resolved with, so that the stages of one
-   * `dualGlOptions()` pair don't share a namespace.
-   */
-  readonly namespaceStages: WeakMap<ResolutionCtx['namespace'], 'neutral' | 'vertex' | 'fragment'>;
 
   constructor() {
     this.globalIdentifierMap = new Map();
     this.textureSamplerPairs = new Map();
     this.textureFlipIdentifiers = new Map();
     this.varyingQualifiers = new Map();
-    this.namespaceStages = new WeakMap();
   }
 }
+
+/**
+ * The shader stage each namespace was used to emit. Each stage is a separate GLSL shader,
+ * so a second stage resolved in the same namespace would leave out anything memoized there.
+ */
+const namespaceToEmittedStageMap = new WeakMap<ResolutionCtx['namespace'], 'vertex' | 'fragment'>();
 
 const ctxToCrossShaderStageStateMap = new WeakMap<ResolutionCtx, CrossShaderStageState>();
 
@@ -621,25 +621,31 @@ export class GlslGenerator extends WgslGenerator {
   }
 
   override initGenerator(ctx: ResolutionCtx): void {
+    const stage = this.#shaderStageToEmit;
+    // Checked before initializing, so that the generator can be retried with another namespace.
+    const otherStage =
+      stage === 'neutral' ? undefined : namespaceToEmittedStageMap.get(ctx.namespace);
+    if (otherStage !== undefined) {
+      throw new Error(
+        `The ${stage} stage can't be resolved in a namespace that was already used to emit a ${otherStage} stage. ` +
+          `Each stage is a separate GLSL shader, so it would leave out anything the ${otherStage} stage already emitted. ` +
+          'Resolve each stage in its own namespace.',
+      );
+    }
+
     super.initGenerator(ctx);
     ctxToCrossShaderStageStateMap.set(ctx, this.#crossShaderStageState);
 
-    const { namespaceStages } = this.#crossShaderStageState;
-    const otherStage = namespaceStages.get(ctx.namespace);
-    // Generators can't be reused, so a namespace seen before was used by the other stage.
-    if (otherStage !== undefined) {
-      throw new Error(
-        `The ${this.#shaderStageToEmit} stage can't be resolved in the same namespace as the ${otherStage} stage. ` +
-          `Each stage is a separate GLSL shader, so it would leave out anything the ${otherStage} stage already emitted. ` +
-          'Resolve each stage of `dualGlOptions()` in its own namespace.',
-      );
+    if (stage !== 'neutral') {
+      namespaceToEmittedStageMap.set(ctx.namespace, stage);
     }
-    namespaceStages.set(ctx.namespace, this.#shaderStageToEmit);
 
     // Reserving GLSL keywords
     for (const keyword of reservedKeywords) {
       ctx.reserveIdentifier(keyword, 'global');
     }
+    // Entry functions are declared as `main`
+    ctx.reserveIdentifier('main', 'global');
 
     // Reserving any identifiers produced by previous shader stages
     for (const id of this.#crossShaderStageState.globalIdentifierMap.values()) {
