@@ -52,6 +52,25 @@ export const rollupTransform = (
     .then((build) => build.generate({}))
     .then((generated) => generated.output[0].code);
 
+/**
+ * Runs the plugin's transform hook directly, without a bundler. Unlike `rollupTransform`,
+ * the code doesn't have to be valid JS, so it can be used to test how TypeScript
+ * syntax is handled by bundlers that strip types after our plugin runs (e.g. rolldown).
+ */
+export const unpluginTransform = async (code: string, id: string, options?: Options) => {
+  const plugin = rollupPlugin({ ...defaultOptions, ...options });
+  if (Array.isArray(plugin)) {
+    throw new Error('Expected a single plugin');
+  }
+  const transform = plugin.transform;
+  const handler = typeof transform === 'function' ? transform : transform?.handler;
+  if (!handler) {
+    throw new Error('Expected the plugin to have a transform hook');
+  }
+  const result = await handler.call({} as never, code, id);
+  return typeof result === 'object' && result ? result.code : result;
+};
+
 export type WebpackTestPlugin = NonNullable<Configuration['plugins']>[number];
 
 async function createTempDir() {

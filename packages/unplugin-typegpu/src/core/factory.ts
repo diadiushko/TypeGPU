@@ -80,6 +80,9 @@ function assignMetadata(
 
   if (t.isFunctionDeclaration(path.node) && path.node.id) {
     code = `let ${path.node.id.name} = ${code};\n\n`;
+    // Has to happen before anything gets inserted, as removing a range also drops
+    // whatever was inserted at its edges.
+    removeOverloadSignatures.call(this, path as NodePath<t.FunctionDeclaration>);
   }
 
   if (visibility) {
@@ -111,6 +114,34 @@ function assignMetadata(
     this.magicString.prependLeft(insertPos, code);
   } else {
     this.overwrite(nodeToOverride, code);
+  }
+}
+
+/**
+ * TypeScript overload signatures (`function f(a: T): T;`) are left alone by type stripping
+ * until after our transform runs (e.g. in rolldown and Vite). Once the implementation becomes
+ * `let f = ...`, they would redeclare `f`, so we drop them. They carry no runtime behavior.
+ */
+function removeOverloadSignatures(
+  this: UnpluginPluginState,
+  path: NodePath<t.FunctionDeclaration>,
+): void {
+  const name = path.node.id?.name;
+  const statementPath =
+    path.parentPath?.isExportNamedDeclaration() || path.parentPath?.isExportDefaultDeclaration()
+      ? path.parentPath
+      : path;
+
+  for (const sibling of statementPath.getAllPrevSiblings()) {
+    const node = sibling.node;
+    const declaration =
+      t.isExportNamedDeclaration(node) || t.isExportDefaultDeclaration(node)
+        ? node.declaration
+        : node;
+
+    if (t.isTSDeclareFunction(declaration) && declaration.id?.name === name) {
+      this.remove(node);
+    }
   }
 }
 
