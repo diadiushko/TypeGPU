@@ -8,6 +8,9 @@
     "tgpu-dev-cli": "./tgpu-dev-cli.ts"
   },
   "type": "module",
+  "exports": {
+    "./tsdown": "./tsdown.ts"
+  },
   "scripts": {
     "test:types": "pnpm tsc --p ./tsconfig.json --noEmit"
   },
@@ -16,7 +19,8 @@
     "arktype": "catalog:",
     "consola": "^3.4.0",
     "is-unicode-supported": "^2.1.0",
-    "pkg-types": "^2.1.0"
+    "pkg-types": "^2.1.0",
+    "tsdown": "catalog:build"
   },
   "devDependencies": {
     "@types/bun": "catalog:types",

@@ -108,7 +108,7 @@
     "bun": "catalog:",
     "jiti": "catalog:build",
     "jsdom": "^27.0.0",
-    "tsdown": "^0.23.9",
+    "tsdown": "catalog:build",
     "typegpu-testing-utility": "workspace:*",
     "typescript": "catalog:types",
     "unplugin-typegpu": "workspace:*",
